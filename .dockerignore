@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/.git
+**/.gitignore
+**/*.log
+**/.DS_Store
+**/.env
+**/.env.*
+Dockerfile
+**/Dockerfile
+docker-compose.yml
+README.md

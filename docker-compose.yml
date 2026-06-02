@@ -1,0 +1,35 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: calendar-api
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DB_PATH=/app/data/app.db
+    volumes:
+      - api-data:/app/data
+    ports:
+      - "3000:3000"
+    networks:
+      - app
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: calendar-web
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
+    networks:
+      - app
+
+volumes:
+  api-data:
+
+networks:
+  app:
+    driver: bridge

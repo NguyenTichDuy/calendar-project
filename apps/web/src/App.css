@@ -1,0 +1,274 @@
+/* --- Layout ---------------------------------------------------------------- */
+.layout {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+}
+
+.sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background: #1e293b;
+  color: #e2e8f0;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #0f172a;
+}
+
+.topbar {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  color: #e2e8f0;
+}
+
+.topbar h1 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.topbar__error {
+  color: #f87171;
+  font-size: 0.85rem;
+}
+
+.calendar {
+  flex: 1;
+  background: #fff;
+  padding: 0.5rem;
+  min-height: 0;
+}
+
+/* --- Sidebar / workers ----------------------------------------------------- */
+.sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.sidebar__header h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.worker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.worker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 6px;
+  padding: 0.25rem 0.35rem;
+}
+
+.worker-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.worker-row__main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  flex: 1;
+}
+
+.worker-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.worker-dot--unassigned {
+  background: repeating-linear-gradient(
+    45deg,
+    #64748b,
+    #64748b 3px,
+    #94a3b8 3px,
+    #94a3b8 6px
+  );
+}
+
+.worker-name {
+  font-size: 0.9rem;
+}
+
+.worker-row__edit {
+  background: none;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 0.9rem;
+  opacity: 0;
+}
+
+.worker-row:hover .worker-row__edit {
+  opacity: 1;
+}
+
+/* --- Buttons --------------------------------------------------------------- */
+.btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  border-radius: 6px;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: #e2e8f0;
+}
+
+.btn--primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+
+.btn--primary:hover {
+  background: #1d4ed8;
+}
+
+.btn--danger {
+  background: #fee2e2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.btn--small {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+/* --- Dialog ---------------------------------------------------------------- */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.dialog {
+  background: #fff;
+  color: #0f172a;
+  border-radius: 12px;
+  padding: 1.5rem;
+  width: 480px;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+}
+
+.dialog--narrow {
+  width: 380px;
+}
+
+.dialog h2 {
+  margin: 0 0 1rem;
+  font-size: 1.2rem;
+}
+
+.dialog-note {
+  background: #fef9c3;
+  border: 1px solid #fde047;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  margin: 0 0 1rem;
+}
+
+.dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.dialog input,
+.dialog select,
+.dialog textarea {
+  font: inherit;
+  font-weight: 400;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #0f172a;
+}
+
+.dialog-row {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.dialog-row > label {
+  flex: 1;
+}
+
+.dialog-error {
+  color: #b91c1c;
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.dialog-actions__spacer {
+  flex: 1;
+}
+
+/* --- Color picker ---------------------------------------------------------- */
+.color-swatches {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.color-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.color-swatch--active {
+  border-color: #0f172a;
+}
