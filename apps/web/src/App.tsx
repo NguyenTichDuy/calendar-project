@@ -26,9 +26,25 @@ import { SchedulerCalendar } from "./components/SchedulerCalendar";
 import { EventDialog, type EventDialogValue } from "./components/EventDialog";
 import { WorkerDialog } from "./components/WorkerDialog";
 import { UNASSIGNED_KEY, WorkerSidebar } from "./components/WorkerSidebar";
+import { MapView } from "./components/MapView";
 import "./App.css";
 
 const queryClient = new QueryClient();
+
+type View = "calendar" | "map";
+
+// Local-time day bounds for a "yyyy-MM-dd" value, as ISO strings.
+function dayRange(date: string): { start: string; end: string } {
+  const start = new Date(`${date}T00:00:00`);
+  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+const todayInput = () => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
 
 function Scheduler() {
   const qc = useQueryClient();
@@ -42,6 +58,15 @@ function Scheduler() {
   const [workerDialog, setWorkerDialog] = useState<{ worker?: Worker } | null>(
     null,
   );
+
+  const [view, setView] = useState<View>("calendar");
+  const [mapDate, setMapDate] = useState<string>(todayInput);
+
+  // In map view, scope the events query to the selected day. The calendar
+  // view drives `range` itself via FullCalendar's datesSet.
+  useEffect(() => {
+    if (view === "map") setRange(dayRange(mapDate));
+  }, [view, mapDate]);
 
   const workersQuery = useQuery({
     queryKey: ["workers"],
@@ -156,26 +181,65 @@ function Scheduler() {
       <main className="main">
         <header className="topbar">
           <h1>AC Service Scheduler</h1>
+          <nav className="tabs">
+            <button
+              className={view === "calendar" ? "active" : ""}
+              onClick={() => setView("calendar")}
+            >
+              Lịch
+            </button>
+            <button
+              className={view === "map" ? "active" : ""}
+              onClick={() => setView("map")}
+            >
+              Bản đồ
+            </button>
+          </nav>
+          {view === "map" && (
+            <input
+              type="date"
+              className="topbar__date"
+              value={mapDate}
+              onChange={(e) => e.target.value && setMapDate(e.target.value)}
+            />
+          )}
           {eventsQuery.isError && (
             <span className="topbar__error">Failed to load events</span>
           )}
         </header>
-        <SchedulerCalendar
-          events={visibleEvents}
-          workers={workers}
-          onRangeChange={(start, end) => {
-            setRange((prev) =>
-              prev?.start === start && prev?.end === end
-                ? prev
-                : { start, end },
-            );
-          }}
-          onSelectSlot={(start, end) => setEventDialog({ start, end })}
-          onEventClick={(event) =>
-            setEventDialog({ event, start: event.start, end: event.end })
-          }
-          onEventMove={handleEventMove}
-        />
+        {view === "calendar" ? (
+          <SchedulerCalendar
+            events={visibleEvents}
+            workers={workers}
+            onRangeChange={(start, end) => {
+              setRange((prev) =>
+                prev?.start === start && prev?.end === end
+                  ? prev
+                  : { start, end },
+              );
+            }}
+            onSelectSlot={(start, end) => setEventDialog({ start, end })}
+            onEventClick={(event) =>
+              setEventDialog({ event, start: event.start, end: event.end })
+            }
+            onEventMove={handleEventMove}
+          />
+        ) : (
+          <MapView
+            events={visibleEvents}
+            workers={workers}
+            visible={visible}
+            date={mapDate}
+            onApply={(updates) =>
+              updates.forEach((u) =>
+                updateEventMut.mutate({
+                  id: u.id,
+                  input: { start: u.start, end: u.end },
+                }),
+              )
+            }
+          />
+        )}
       </main>
 
       {eventDialog && (

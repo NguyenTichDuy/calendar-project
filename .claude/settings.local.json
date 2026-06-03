@@ -5,7 +5,16 @@
       "Bash(pnpm lint *)",
       "Bash(pnpm format:check)",
       "Bash(pnpm format *)",
-      "Bash(pnpm build *)"
+      "Bash(pnpm build *)",
+      "Bash(npm install *)",
+      "Bash(node *)",
+      "Bash(npx tsc *)",
+      "Bash(npm run *)",
+      "Bash(pnpm --filter web build)",
+      "Bash(pnpm exec *)"
     ]
+  },
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": true
   }
 }
