@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bản đồ điều phối — đồng bộ UI AC Service Scheduler</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  /* =====================================================================
+     Đồng bộ với apps/web: các token & class dưới đây lấy nguyên từ
+     src/index.css + src/App.css (font system-ui, palette slate,
+     primary #2563eb, .layout/.sidebar/.worker-row/.btn/.dialog ...)
+     ===================================================================== */
+  :root {
+    font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+    color: #0f172a;
+    background-color: #0f172a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; width: 100%; }
+  body { overflow: hidden; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+  /* --- Layout (App.css) --- */
+  .layout { display: flex; height: 100vh; width: 100vw; }
+
+  .sidebar {
+    width: 240px; flex-shrink: 0;
+    background: #1e293b; color: #e2e8f0;
+    padding: 1rem; overflow-y: auto;
+  }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: #0f172a; }
+
+  .topbar { display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; color: #e2e8f0; }
+  .topbar h1 { font-size: 1.1rem; margin: 0; }
+  .topbar__spacer { flex: 1; }
+  .topbar input[type="date"] {
+    font: inherit; font-size: 0.85rem; padding: 0.3rem 0.5rem;
+    border: 1px solid #334155; border-radius: 6px;
+    background: #1e293b; color: #e2e8f0; color-scheme: dark;
+  }
+
+  /* tabs Lịch / Bản đồ (FR-5) — cùng tông topbar */
+  .tabs { display: flex; gap: 2px; background: #1e293b; border-radius: 8px; padding: 3px; }
+  .tabs button {
+    font: inherit; font-size: 0.85rem; border: 0; background: transparent;
+    color: #94a3b8; padding: 0.3rem 0.9rem; border-radius: 6px; cursor: pointer;
+  }
+  .tabs button.active { background: #0f172a; color: #e2e8f0; }
+
+  /* --- Sidebar / workers (App.css) --- */
+  .sidebar__header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.75rem; }
+  .sidebar__header h2 { font-size: 1rem; margin: 0; }
+  .worker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+  .worker-row { display: flex; align-items: center; justify-content: space-between; border-radius: 6px; padding: 0.25rem 0.35rem; }
+  .worker-row:hover { background: rgba(255, 255, 255, 0.06); }
+  .worker-row__main { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; flex: 1; }
+  .worker-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .worker-dot--unassigned {
+    background: repeating-linear-gradient(45deg, #64748b, #64748b 3px, #94a3b8 3px, #94a3b8 6px);
+  }
+  .worker-name { font-size: 0.9rem; }
+  .worker-meta { font-size: 0.75rem; color: #94a3b8; }
+  .sidebar__hint { font-size: 0.75rem; color: #94a3b8; margin-top: 0.75rem; line-height: 1.5; }
+
+  /* --- Buttons (App.css) --- */
+  .btn {
+    border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a;
+    border-radius: 6px; padding: 0.4rem 0.8rem; font-size: 0.85rem; cursor: pointer; font-family: inherit;
+  }
+  .btn:hover { background: #e2e8f0; }
+  .btn--primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn--primary:hover { background: #1d4ed8; }
+  .btn--danger { background: #fee2e2; border-color: #fecaca; color: #b91c1c; }
+  .btn--small { padding: 0.2rem 0.5rem; font-size: 0.8rem; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* --- Content: map + route panel (theo pattern .calendar nền trắng) --- */
+  .content { flex: 1; display: flex; min-height: 0; padding: 0.5rem; gap: 0.5rem; }
+  .map-panel { flex: 1; min-width: 0; background: #fff; border-radius: 8px; overflow: hidden; position: relative; }
+  #map { height: 100%; }
+
+  .route-panel {
+    width: 330px; flex-shrink: 0; background: #fff; border-radius: 8px;
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .route-panel__header { padding: 0.75rem 1rem 0.5rem; border-bottom: 1px solid #e2e8f0; }
+  .route-panel__header h2 { font-size: 1rem; margin: 0; display: flex; align-items: center; gap: 0.5rem; }
+  .route-state { font-size: 0.7rem; font-weight: 600; color: #64748b; background: #f1f5f9; border-radius: 999px; padding: 0.1rem 0.55rem; }
+  .route-state--opt { color: #15803d; background: #dcfce7; }
+
+  .route-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; padding: 0.75rem 1rem; border-bottom: 1px solid #e2e8f0; }
+  .stat { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.45rem 0.55rem; }
+  .stat__label { font-size: 0.65rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.03em; }
+  .stat__value { font-size: 1rem; font-weight: 600; margin-top: 0.1rem; }
+  .stat__value small { font-size: 0.7rem; color: #64748b; font-weight: 400; }
+  .stat__base { font-size: 0.65rem; color: #94a3b8; }
+  .stat--save { background: #f0fdf4; border-color: #bbf7d0; }
+  .stat--save .stat__value { color: #15803d; }
+
+  .stops { flex: 1; overflow-y: auto; padding: 0.5rem 0.65rem; display: flex; flex-direction: column; gap: 0.3rem; }
+  .stop {
+    display: flex; align-items: center; gap: 0.5rem;
+    border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.4rem 0.5rem;
+    cursor: grab; background: #fff;
+  }
+  .stop:hover { border-color: #cbd5e1; }
+  .stop.dragging { opacity: 0.45; }
+  .stop.over { border-color: #2563eb; box-shadow: 0 0 0 1px #2563eb; }
+  .stop__ord {
+    width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
+    display: grid; place-items: center; color: #fff; font-size: 0.75rem; font-weight: 600;
+  }
+  .stop__body { flex: 1; min-width: 0; }
+  .stop__title { font-size: 0.8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stop__addr { font-size: 0.7rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stop__right { text-align: right; flex-shrink: 0; }
+  .stop__eta { font-size: 0.75rem; font-weight: 600; }
+  .stop__leg { font-size: 0.65rem; color: #94a3b8; }
+  .stop__dir {
+    border: 1px solid #cbd5e1; background: #f8fafc; color: #2563eb;
+    width: 24px; height: 24px; border-radius: 6px; cursor: pointer; flex-shrink: 0;
+    display: grid; place-items: center; font-size: 0.75rem; padding: 0;
+  }
+  .stop__dir:hover { background: #e2e8f0; }
+
+  /* job geocode lỗi (FR-3) — cùng tông .btn--danger */
+  .geo-warn {
+    display: flex; align-items: center; gap: 0.5rem;
+    background: #fee2e2; border: 1px solid #fecaca; border-radius: 6px;
+    padding: 0.45rem 0.55rem; font-size: 0.75rem; color: #b91c1c;
+  }
+  .geo-warn b { display: block; font-size: 0.78rem; }
+  .geo-warn small { color: #dc2626; }
+  .geo-warn .geo-warn__body { flex: 1; min-width: 0; }
+
+  .route-panel__empty { padding: 1.5rem 1rem; font-size: 0.85rem; color: #64748b; text-align: center; line-height: 1.6; }
+
+  .route-panel__footer { padding: 0.65rem 1rem; border-top: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 0.4rem; }
+  .route-panel__footer .row { display: flex; gap: 0.5rem; }
+  .route-panel__footer .row .btn { flex: 1; }
+  .route-panel__hint { font-size: 0.7rem; color: #94a3b8; text-align: center; }
+
+  /* --- Leaflet markers --- */
+  .num-pin {
+    width: 26px; height: 26px; border-radius: 50%; background: var(--c);
+    border: 2px solid #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4);
+    display: grid; place-items: center; color: #fff; font-size: 0.75rem; font-weight: 600;
+    font-family: system-ui, sans-serif;
+  }
+  .dot-pin { width: 14px; height: 14px; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35); }
+  .dot-pin--unassigned { background: repeating-linear-gradient(45deg, #64748b, #64748b 3px, #94a3b8 3px, #94a3b8 6px); }
+  .home-pin {
+    width: 22px; height: 22px; background: #0f172a; border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.45); transform: rotate(45deg); border-radius: 4px;
+    display: grid; place-items: center;
+  }
+  .home-pin span { transform: rotate(-45deg); color: #fff; font-size: 0.65rem; font-weight: 700; font-family: system-ui, sans-serif; }
+  .leaflet-popup-content-wrapper { border-radius: 8px; font-family: system-ui, sans-serif; }
+  .leaflet-popup-content { margin: 10px 14px; font-size: 0.8rem; line-height: 1.5; }
+  .popup__title { font-weight: 600; font-size: 0.85rem; }
+  .popup__row { color: #64748b; font-size: 0.75rem; }
+
+  /* --- Dialog (App.css) --- */
+  .dialog-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5);
+    display: none; align-items: center; justify-content: center; z-index: 1000;
+  }
+  .dialog-backdrop.open { display: flex; }
+  .dialog {
+    background: #fff; color: #0f172a; border-radius: 12px; padding: 1.5rem;
+    width: 480px; max-width: calc(100vw - 2rem); max-height: calc(100vh - 2rem);
+    overflow-y: auto; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+  }
+  .dialog--narrow { width: 380px; }
+  .dialog h2 { margin: 0 0 1rem; font-size: 1.2rem; }
+  .dialog-note {
+    background: #fef9c3; border: 1px solid #fde047; border-radius: 6px;
+    padding: 0.5rem 0.75rem; font-size: 0.85rem; margin: 0 0 1rem;
+  }
+  .dialog label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; font-weight: 600; color: #475569; }
+  .dialog input {
+    font: inherit; font-weight: 400; padding: 0.45rem 0.6rem;
+    border: 1px solid #cbd5e1; border-radius: 6px; color: #0f172a;
+  }
+  .dialog-row { display: flex; gap: 0.75rem; margin-bottom: 0.75rem; }
+  .dialog-row > label { flex: 1; }
+  .dialog-actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+  .dialog-actions__spacer { flex: 1; }
+
+  .shift-list { margin: 0 0 0.5rem; }
+  .shift { display: flex; gap: 0.5rem; align-items: center; padding: 0.35rem 0; border-bottom: 1px solid #f1f5f9; font-size: 0.85rem; }
+  .shift:last-child { border: 0; }
+  .shift__name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shift__old { color: #94a3b8; text-decoration: line-through; font-size: 0.8rem; }
+  .shift__new { color: #2563eb; font-weight: 600; font-size: 0.8rem; }
+
+  .toast {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%) translateY(10px);
+    opacity: 0; z-index: 1100; pointer-events: none; transition: 0.2s;
+    background: #1e293b; color: #e2e8f0; font-size: 0.85rem;
+    padding: 0.6rem 1rem; border-radius: 8px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+  }
+  .toast.open { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <!-- ===== Sidebar — đúng pattern WorkerSidebar.tsx (checkbox + dot màu) ===== -->
+  <aside class="sidebar">
+    <div class="sidebar__header">
+      <h2>Kỹ thuật viên</h2>
+      <button class="btn btn--small" onclick="toast('Mở WorkerDialog (sẵn có)')">+ Thêm</button>
+    </div>
+    <ul class="worker-list" id="workerList"><!-- JS render --></ul>
+    <p class="sidebar__hint">
+      Tick <b>đúng 1 thợ</b> để xem &amp; tối ưu lộ trình của người đó.
+      Tick nhiều: chỉ xem phân bố job trên bản đồ (FR-6, FR-7).
+    </p>
+  </aside>
+
+  <!-- ===== Main ===== -->
+  <main class="main">
+    <header class="topbar">
+      <h1>AC Service Scheduler</h1>
+      <nav class="tabs">
+        <button onclick="toast('Về màn hình Lịch (sẵn có)')">Lịch</button>
+        <button class="active">Bản đồ</button>
+      </nav>
+      <span class="topbar__spacer"></span>
+      <input type="date" value="2026-06-03" />
+    </header>
+
+    <div class="content">
+      <!-- Bản đồ (Leaflet + OSM, FR-5..FR-9) -->
+      <div class="map-panel"><div id="map"></div></div>
+
+      <!-- Panel lộ trình (FR-10..FR-15) -->
+      <aside class="route-panel">
+        <div class="route-panel__header">
+          <h2>Lộ trình <span id="who"></span> <span class="route-state" id="orderState">thứ tự thủ công</span></h2>
+        </div>
+
+        <div class="route-stats" id="stats">
+          <div class="stat"><div class="stat__label">Quãng đường</div><div class="stat__value mono"><span id="km">–</span> <small>km</small></div><div class="stat__base">ban đầu <span id="kmBase">–</span></div></div>
+          <div class="stat"><div class="stat__label">Di chuyển</div><div class="stat__value mono"><span id="min">–</span> <small>ph</small></div><div class="stat__base">ban đầu <span id="minBase">–</span></div></div>
+          <div class="stat stat--save"><div class="stat__label">Tiết kiệm</div><div class="stat__value mono"><span id="save">–</span><small>%</small></div><div class="stat__base" id="saveKm">&nbsp;</div></div>
+        </div>
+
+        <div class="stops" id="stops"></div>
+
+        <div class="route-panel__footer">
+          <div class="row">
+            <button class="btn" id="optBtn" onclick="optimize()">⟳ Tối ưu lộ trình</button>
+            <button class="btn btn--primary" id="applyBtn" onclick="openApply()">Áp dụng</button>
+          </div>
+          <div class="route-panel__hint">Kéo-thả điểm dừng để sắp lại — tổng km/giờ cập nhật ngay</div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<!-- ===== Dialog xác nhận áp dụng (FR-12, FR-14) — đúng style EventDialog ===== -->
+<div class="dialog-backdrop" id="applyDialog">
+  <div class="dialog dialog--narrow" onclick="event.stopPropagation()">
+    <h2>Áp dụng lộ trình?</h2>
+    <p class="dialog-note">Các job sau sẽ <b>đổi giờ bắt đầu</b> (giữ nguyên thời lượng). Kiểm tra trước khi xác nhận.</p>
+    <div class="shift-list" id="shiftList"></div>
+    <div class="dialog-actions">
+      <span class="dialog-actions__spacer"></span>
+      <button class="btn" onclick="closeDialog('applyDialog')">Huỷ</button>
+      <button class="btn btn--primary" onclick="confirmApply()">Áp dụng</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Dialog geocode thất bại (FR-3, FR-4) ===== -->
+<div class="dialog-backdrop" id="geoDialog">
+  <div class="dialog dialog--narrow" onclick="event.stopPropagation()">
+    <h2>Job chưa lên bản đồ</h2>
+    <p class="dialog-note">Không geocode được địa chỉ — thử lại hoặc nhập toạ độ thủ công.</p>
+    <p style="margin:0 0 0.75rem; font-size:0.9rem"><b>Sửa máy lạnh — Chị Mai</b><br/>
+      <span style="color:#64748b; font-size:0.8rem">“Kiệt 100 Lê Văn Hiến, gần biển” · <span style="color:#b91c1c; font-weight:600">failed</span></span></p>
+    <div class="dialog-row">
+      <label>Latitude<input id="geoLat" value="16.0410" /></label>
+      <label>Longitude<input id="geoLng" value="108.2480" /></label>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn" onclick="closeDialog('geoDialog'); toast('Đang geocode lại địa chỉ…')">Thử lại</button>
+      <span class="dialog-actions__spacer"></span>
+      <button class="btn" onclick="closeDialog('geoDialog')">Đóng</button>
+      <button class="btn btn--primary" onclick="saveManualCoords()">Lưu toạ độ</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* =================================================================
+   Dữ liệu mẫu (Đà Nẵng). Production: lấy từ API
+   GET /api/workers, GET /api/events?start=&end= (đã geocode lat/lng)
+   ================================================================= */
+const WORKERS = {
+  minh: {
+    name: 'Minh', color: '#2563eb',
+    home: [16.0380, 108.2050],                      // nhà thợ — Hải Châu (FR-9)
+    stops: {
+      s1: { t: 'Bảo trì máy lạnh — Cô Lan',  a: '120 Bạch Đằng, Hải Châu',         ll: [16.0678, 108.2244], dur: 45, old: '08:30' },
+      s2: { t: 'Vệ sinh 2 dàn — Anh Phúc',    a: '256 Hùng Vương, Hải Châu',        ll: [16.0667, 108.2120], dur: 40, old: '09:40' },
+      s3: { t: 'Sửa máy không lạnh — Chị Hà', a: '418 Điện Biên Phủ, Thanh Khê',    ll: [16.0668, 108.1830], dur: 60, old: '11:00' },
+      s4: { t: 'Lắp máy mới — CH Minh Phát',  a: '215 Ngô Quyền, Sơn Trà',          ll: [16.0760, 108.2330], dur: 90, old: '13:15' },
+      s5: { t: 'Bảo trì định kỳ — VP ABC',    a: '88 Lê Văn Hiến, Ngũ Hành Sơn',    ll: [16.0250, 108.2520], dur: 50, old: '14:30' },
+      s6: { t: 'Nạp gas — Nhà anh Tuấn',      a: '73 Cách Mạng Tháng 8, Cẩm Lệ',    ll: [16.0140, 108.2040], dur: 35, old: '15:45' },
+    },
+    order: ['s3', 's6', 's1', 's5', 's2', 's4'],    // thứ tự thủ công ban đầu
+    failed: { t: 'Sửa máy lạnh — Chị Mai', a: 'Kiệt 100 Lê Văn Hiến, gần biển', dur: 45, old: '16:50' }, // FR-3
+  },
+  an: {
+    name: 'An', color: '#ea580c',
+    home: [16.0720, 108.2180],
+    stops: {
+      a1: { t: 'Vệ sinh máy — Cô Hồng',    a: '34 Nguyễn Văn Linh, Hải Châu',    ll: [16.0600, 108.2150], dur: 40, old: '08:30' },
+      a2: { t: 'Sửa board — Anh Nam',      a: '180 Nguyễn Tất Thành, Thanh Khê', ll: [16.0820, 108.1760], dur: 70, old: '10:00' },
+      a3: { t: 'Bảo trì — Quán cà phê 79', a: '79 Trần Hưng Đạo, Sơn Trà',       ll: [16.0700, 108.2300], dur: 45, old: '13:30' },
+    },
+    order: ['a3', 'a1', 'a2'],
+  },
+};
+// job chưa gán thợ — hiển thị dot kẻ sọc như calendar (Unassigned)
+const UNASSIGNED = [
+  { t: 'Khảo sát lắp mới — Anh Vũ', a: 'Hòa Xuân, Cẩm Lệ', ll: [16.0050, 108.2200], dur: 30 },
+];
+
+const KMH = 24;          // tốc độ nội đô giả định khi quy đổi km -> phút
+const BUFFER = 10;       // AppSettings.defaultBufferMinutes
+const START = 8 * 60;    // ca làm bắt đầu 08:00
+const UNASSIGNED_KEY = 'unassigned';
+
+let visible = new Set(['minh']);   // mặc định: 1 thợ -> thấy lộ trình ngay
+const baselines = {};              // mốc "ban đầu" để so sánh (FR-11)
+const optimizedFlag = {};
+
+/* ===== Haversine (km) — phương án MVP mục 8 ===== */
+function haversine(a, b) {
+  const R = 6371, dLat = (b[0] - a[0]) * Math.PI / 180, dLng = (b[1] - a[1]) * Math.PI / 180;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+function legsKm(w) {
+  const pts = [w.home, ...w.order.map((id) => w.stops[id].ll)];
+  const out = []; for (let i = 1; i < pts.length; i++) out.push(haversine(pts[i - 1], pts[i]));
+  return out;
+}
+const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+const km2min = (km) => Math.round(km / KMH * 60);
+const fmt = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
+/* ===== Tối ưu nearest-neighbor (FR-10). Production: POST /api/routes/optimize ===== */
+function nearestNeighbor(w) {
+  const left = [...w.order]; const seq = []; let cur = w.home;
+  while (left.length) {
+    left.sort((x, y) => haversine(cur, w.stops[x].ll) - haversine(cur, w.stops[y].ll));
+    const n = left.shift(); seq.push(n); cur = w.stops[n].ll;
+  }
+  return seq;
+}
+
+/* ===== Leaflet ===== */
+const map = L.map('map').setView([16.052, 108.215], 13);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+
+const numIcon = (n, c) => L.divIcon({ className: '', html: `<div class="num-pin" style="--c:${c}">${n}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+const dotIcon = (c) => L.divIcon({ className: '', html: `<div class="dot-pin" style="--c:${c}"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] });
+const unassignedIcon = () => L.divIcon({ className: '', html: `<div class="dot-pin dot-pin--unassigned"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] });
+const homeIcon = () => L.divIcon({ className: '', html: `<div class="home-pin"><span>D</span></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
+
+const popupHtml = (s, who, ord) => `
+  <div class="popup__title">${s.t}</div>
+  <div class="popup__row">${s.a}</div>
+  <div class="popup__row">Thợ: <b>${who}</b> · ${s.dur} phút${ord ? ` · điểm dừng #${ord}` : ''}</div>`;
+
+/* Đúng 1 thợ được tick -> chế độ lộ trình (đánh số + polyline) */
+const soloWorker = () => {
+  const ids = [...visible].filter((k) => k !== UNASSIGNED_KEY);
+  return ids.length === 1 ? ids[0] : null;
+};
+
+/* ===== Render bản đồ + panel từ 1 nguồn dữ liệu ===== */
+function render(fit) {
+  layer.clearLayers();
+  const bounds = [];
+  const solo = soloWorker();
+
+  Object.entries(WORKERS).forEach(([id, w]) => {
+    if (!visible.has(id)) return;
+    if (id === solo) {
+      // FR-8, FR-9: lộ trình 1 thợ — depot + polyline + marker đánh số
+      L.marker(w.home, { icon: homeIcon() }).addTo(layer)
+        .bindPopup(`<div class="popup__title">Điểm xuất phát</div><div class="popup__row">Nhà ${w.name} (fallback: depot chung)</div>`);
+      bounds.push(w.home);
+      L.polyline([w.home, ...w.order.map((sid) => w.stops[sid].ll)], { color: w.color, weight: 4, opacity: 0.85, dashArray: '8 8' }).addTo(layer);
+      w.order.forEach((sid, i) => {
+        const s = w.stops[sid];
+        L.marker(s.ll, { icon: numIcon(i + 1, w.color) }).addTo(layer).bindPopup(popupHtml(s, w.name, i + 1));
+        bounds.push(s.ll);
+      });
+    } else {
+      // FR-7: nhiều thợ — dot màu theo thợ
+      Object.values(w.stops).forEach((s) => {
+        L.marker(s.ll, { icon: dotIcon(w.color) }).addTo(layer).bindPopup(popupHtml(s, w.name));
+        bounds.push(s.ll);
+      });
+    }
+  });
+
+  if (visible.has(UNASSIGNED_KEY)) {
+    UNASSIGNED.forEach((s) => {
+      L.marker(s.ll, { icon: unassignedIcon() }).addTo(layer).bindPopup(popupHtml(s, 'Chưa gán'));
+      bounds.push(s.ll);
+    });
+  }
+
+  renderPanel(solo);
+  if (fit && bounds.length) map.fitBounds(bounds, { padding: [40, 40] });
+}
+
+/* ===== Sidebar workers — đúng markup WorkerSidebar.tsx ===== */
+function renderSidebar() {
+  const rows = Object.entries(WORKERS).map(([id, w]) => `
+    <li class="worker-row">
+      <label class="worker-row__main">
+        <input type="checkbox" ${visible.has(id) ? 'checked' : ''} onchange="toggleVisible('${id}')" />
+        <span class="worker-dot" style="background:${w.color}"></span>
+        <span class="worker-name">${w.name}</span>
+      </label>
+      <span class="worker-meta">${Object.keys(w.stops).length + (w.failed ? 1 : 0)} job</span>
+    </li>`);
+  rows.push(`
+    <li class="worker-row">
+      <label class="worker-row__main">
+        <input type="checkbox" ${visible.has(UNASSIGNED_KEY) ? 'checked' : ''} onchange="toggleVisible('${UNASSIGNED_KEY}')" />
+        <span class="worker-dot worker-dot--unassigned"></span>
+        <span class="worker-name">Chưa gán</span>
+      </label>
+      <span class="worker-meta">${UNASSIGNED.length} job</span>
+    </li>`);
+  document.getElementById('workerList').innerHTML = rows.join('');
+}
+function toggleVisible(key) {
+  if (visible.has(key)) visible.delete(key); else visible.add(key);
+  renderSidebar();
+  render(true);
+}
+
+/* ===== Route panel ===== */
+function renderPanel(solo) {
+  const statsEl = document.getElementById('stats');
+  const stopsEl = document.getElementById('stops');
+  const stateEl = document.getElementById('orderState');
+
+  if (!solo) {
+    document.getElementById('who').textContent = '';
+    stateEl.style.display = 'none';
+    statsEl.style.display = 'none';
+    document.getElementById('optBtn').disabled = true;
+    document.getElementById('applyBtn').disabled = true;
+    stopsEl.innerHTML = `<div class="route-panel__empty">Tick <b>đúng 1 kỹ thuật viên</b> ở thanh bên trái<br/>để xem và tối ưu lộ trình.</div>`;
+    return;
+  }
+
+  const w = WORKERS[solo];
+  document.getElementById('who').textContent = '— ' + w.name;
+  stateEl.style.display = '';
+  statsEl.style.display = '';
+  stateEl.textContent = optimizedFlag[solo] ? 'đã tối ưu' : 'thứ tự thủ công';
+  stateEl.classList.toggle('route-state--opt', !!optimizedFlag[solo]);
+  document.getElementById('optBtn').disabled = false;
+  document.getElementById('applyBtn').disabled = false;
+
+  // danh sách điểm dừng + chuỗi ETA = di chuyển (+ đệm) (FR-12)
+  const lg = legsKm(w);
+  let t = START;
+  const rows = w.order.map((id, i) => {
+    const s = w.stops[id], tr = km2min(lg[i]);
+    t += (i === 0 ? tr : tr + BUFFER);
+    const eta = fmt(t); t += s.dur;
+    return `<div class="stop" draggable="true" data-id="${id}">
+      <span class="stop__ord" style="background:${w.color}">${i + 1}</span>
+      <div class="stop__body"><div class="stop__title">${s.t}</div><div class="stop__addr">${s.a}</div></div>
+      <div class="stop__right"><div class="stop__eta mono">${eta}</div><div class="stop__leg mono">+${tr}′ · ${lg[i].toFixed(1)} km</div></div>
+      <button class="stop__dir" title="Chỉ đường (Google Maps)" onclick="event.stopPropagation(); directions(${s.ll[0]}, ${s.ll[1]})">➤</button>
+    </div>`;
+  });
+
+  if (w.failed) { // FR-3: hiện trong danh sách, không lên bản đồ
+    rows.push(`<div class="geo-warn">
+      <div class="geo-warn__body"><b>${w.failed.t}</b><small>Không geocode được — chưa lên bản đồ</small></div>
+      <button class="btn btn--small" onclick="openDialog('geoDialog')">Xử lý</button>
+    </div>`);
+  }
+  stopsEl.innerHTML = rows.join('');
+  bindDrag(w, solo);
+
+  // tổng + so sánh ban đầu (FR-11)
+  if (!baselines[solo]) baselines[solo] = sum(legsKm(w));
+  const cur = sum(lg), base = baselines[solo];
+  document.getElementById('km').textContent = cur.toFixed(1);
+  document.getElementById('min').textContent = km2min(cur);
+  document.getElementById('kmBase').textContent = base.toFixed(1) + ' km';
+  document.getElementById('minBase').textContent = km2min(base) + ' ph';
+  const dkm = base - cur, pct = base > 0 ? Math.round(dkm / base * 100) : 0;
+  document.getElementById('save').textContent = Math.max(pct, 0);
+  document.getElementById('saveKm').textContent = dkm > 0.05 ? '−' + dkm.toFixed(1) + ' km' : ' ';
+}
+
+/* ===== Hành vi ===== */
+function optimize() {
+  const solo = soloWorker(); if (!solo) return;
+  const w = WORKERS[solo];
+  w.order = nearestNeighbor(w);
+  optimizedFlag[solo] = true;
+  render(false);
+  toast('Đã tối ưu lộ trình theo khoảng cách');
+}
+
+function directions(lat, lng) { // FR-15: deep-link thật
+  window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`, '_blank');
+}
+
+/* Kéo-thả sắp lại (FR-13) — tổng tính lại ngay phía client */
+let dragId = null;
+function bindDrag(w, solo) {
+  document.querySelectorAll('.stop').forEach((el) => {
+    el.addEventListener('dragstart', () => { dragId = el.dataset.id; el.classList.add('dragging'); });
+    el.addEventListener('dragend', () => { el.classList.remove('dragging'); document.querySelectorAll('.stop').forEach((s) => s.classList.remove('over')); });
+    el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('over'); });
+    el.addEventListener('dragleave', () => el.classList.remove('over'));
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const from = w.order.indexOf(dragId), to = w.order.indexOf(el.dataset.id);
+      if (from < 0 || to < 0 || from === to) return;
+      w.order.splice(to, 0, w.order.splice(from, 1)[0]);
+      optimizedFlag[solo] = false;
+      render(false);
+    });
+  });
+}
+
+/* Áp dụng (FR-12) + cảnh báo lệch giờ (FR-14). Production: POST /api/routes/apply */
+function openApply() {
+  const solo = soloWorker(); if (!solo) return;
+  const w = WORKERS[solo], lg = legsKm(w);
+  let t = START; const items = [];
+  w.order.forEach((id, i) => {
+    const s = w.stops[id], tr = km2min(lg[i]);
+    t += (i === 0 ? tr : tr + BUFFER);
+    const neu = fmt(t);
+    if (neu !== s.old) items.push({ nm: s.t, old: s.old, neu });
+    t += s.dur;
+  });
+  document.getElementById('shiftList').innerHTML = items.length
+    ? items.map((r) => `<div class="shift"><span class="shift__name">${r.nm}</span><span class="shift__old mono">${r.old}</span> → <span class="shift__new mono">${r.neu}</span></div>`).join('')
+    : `<div style="font-size:0.85rem;color:#64748b">Không có job nào bị lệch giờ.</div>`;
+  openDialog('applyDialog');
+}
+function confirmApply() {
+  const solo = soloWorker(); if (!solo) return;
+  const w = WORKERS[solo], lg = legsKm(w);
+  let t = START;
+  w.order.forEach((id, i) => { const s = w.stops[id]; t += (i === 0 ? km2min(lg[i]) : km2min(lg[i]) + BUFFER); s.old = fmt(t); t += s.dur; });
+  closeDialog('applyDialog');
+  toast('Đã cập nhật giờ bắt đầu các job trên Lịch');
+}
+
+/* Nhập toạ độ thủ công (FR-4) */
+function saveManualCoords() {
+  const lat = parseFloat(document.getElementById('geoLat').value);
+  const lng = parseFloat(document.getElementById('geoLng').value);
+  if (isNaN(lat) || isNaN(lng)) { toast('Toạ độ không hợp lệ'); return; }
+  const w = WORKERS.minh, f = w.failed;
+  if (!f) return;
+  w.stops.s7 = { t: f.t, a: f.a, ll: [lat, lng], dur: f.dur, old: f.old };
+  w.order.push('s7');
+  delete w.failed;
+  optimizedFlag.minh = false;
+  closeDialog('geoDialog');
+  renderSidebar();
+  render(true);
+  toast('Đã đưa job lên bản đồ — bấm Tối ưu để xếp lại');
+}
+
+/* Dialog/toast helpers — pattern dialog-backdrop của app */
+function openDialog(id) { document.getElementById(id).classList.add('open'); }
+function closeDialog(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.dialog-backdrop').forEach((b) => b.addEventListener('click', (e) => { if (e.target === b) b.classList.remove('open'); }));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.dialog-backdrop').forEach((b) => b.classList.remove('open')); });
+let toastTimer;
+function toast(m) {
+  const t = document.getElementById('toast'); t.textContent = m;
+  t.classList.add('open'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('open'), 2300);
+}
+
+/* init */
+renderSidebar();
+render(true);
+</script>
+</body>
+</html>
